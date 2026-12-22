@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+if ! command -v gitleaks >/dev/null 2>&1; then
+    PATH="./.recovery/v8.30.1:$PATH"
+    export PATH
+fi
+command -v gitleaks >/dev/null 2>&1 || { echo "Install Gitleaks and put it on PATH." >&2; exit 1; }
+while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$local_sha" in
+        *[!0]*) gitleaks git --log-opts="$local_sha" --redact=100 --no-banner </dev/null ;;
+    esac
+done

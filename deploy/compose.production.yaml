@@ -1,0 +1,53 @@
+name: kavabanga-kitchen
+services:
+  db:
+    image: public.ecr.aws/docker/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    mem_limit: 96m
+    cpus: 0.50
+    command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=12", "-c", "work_mem=1MB", "-c", "maintenance_work_mem=16MB"]
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${KITCHEN_PG_ADMIN_PASSWORD:?Set a separate database administrative password}
+      KITCHEN_DB_PASSWORD: ${KITCHEN_DB_PASSWORD:?Set an application database password}
+    volumes:
+      - kitchen_pg:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/10-kitchen.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "kitchen"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    image: public.ecr.aws/docker/library/node@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+    working_dir: /app
+    user: node
+    command: ["node", "--max-old-space-size=88", "server.js"]
+    restart: unless-stopped
+    init: true
+    mem_limit: 144m
+    cpus: 0.60
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    volumes:
+      - ${KITCHEN_RELEASE_DIR:?Set the bundle directory}:/app:ro
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      KITCHEN_DB_POOL_MAX: 3
+      DATABASE_URL: postgres://kitchen_app:${KITCHEN_DB_PASSWORD:?Set an application database password}@db:5432/kitchen
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    ports:
+      - "127.0.0.1:${KITCHEN_HTTP_PORT:?Choose a free loopback port}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+volumes:
+  kitchen_pg:
