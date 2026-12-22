@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "KAVABANGA Kitchen",
+  "short_name": "Kitchen",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#38261f",
+  "background_color": "#fbf7f1",
+  "icons": [
+    {
+      "src": "/kitchen-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
