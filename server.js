@@ -17,6 +17,8 @@ import { startTelegramDelivery, telegramCommand } from "./telegram-delivery.js";
 import { finance } from "./finance.js";
 import { menuPages, viewFields } from "./interface.js";
 import { draftCommand } from "./drafts.js";
+import { startIikoAttendance } from "./iiko-attendance.js";
+import { broadcastCommand, startCafeBroadcast } from "./cafe-broadcast.js";
 const cookLifetime = 30 * 24 * 60 * 60;
 export async function build(db, { staticDir = "dist" } = {}) {
   const app = Fastify({ bodyLimit: 12 * 1024 * 1024 });
@@ -316,18 +318,45 @@ export async function build(db, { staticDir = "dist" } = {}) {
           [
             "start",
             "finish",
+            "missTask",
+            "restoreTask",
+            "saveDocument",
             "cakeDone",
+            "startOrderItem",
+            "withdrawInvoice",
             "reopenOrderItem",
             "invoice",
             "upload",
           ].includes(a),
       );
       let result;
-      if (["orderDraft", "saveOrderDraft", "orderDraftPhoto"].includes(a))
+      if (
+        [
+          "orderDraft",
+          "saveOrderDraft",
+          "orderDraftPhoto",
+          "deleteOrderDraft",
+        ].includes(a)
+      )
         return draftCommand(q, u, a, b);
       if (a === "profitLoss") return finance(a, b, q, u);
       if (["telegramConfig", "reportCopy", "reportSend"].includes(a))
         return telegramCommand(q, a, b);
+      if (
+        [
+          "broadcastState",
+          "broadcastSave",
+          "broadcastChat",
+          "broadcastCheck",
+          "broadcastHistory",
+          "broadcastPreview",
+          "broadcastPlan",
+          "broadcastRun",
+          "broadcastPick",
+          "broadcastTest",
+        ].includes(a)
+      )
+        return broadcastCommand(q, a, b);
       if (["expense", "expenseVoid"].includes(a))
         result = await finance(a, b, q, u);
       else if (a === "team") {
@@ -421,6 +450,7 @@ export async function build(db, { staticDir = "dist" } = {}) {
           "guestUpdate",
           "orderGuestMatches",
           "orderContact",
+          "orderPickupTime",
           "card",
           "birthdays",
           "settings",
@@ -486,4 +516,6 @@ if (import.meta.main) {
       host: process.env.HOST || "127.0.0.1",
     }),
   );
+  startIikoAttendance(db);
+  startCafeBroadcast(db, process.env.TELEGRAM_BOT_TOKEN);
 }

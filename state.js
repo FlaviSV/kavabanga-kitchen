@@ -15,18 +15,30 @@ export async function state(q, user) {
       ).map(({ page, options }) => [page, options]),
     ),
     tasks,
+    defaults: (await q("select defaults from workshop_settings"))[0].defaults,
+    lots: await q(
+      "select id,item,made::text,expires::text,remaining,original from prep_lots where remaining>0 order by expires,id",
+    ),
+    rules: admin ? await q("select * from prep_rules") : [],
     shifts: await q("select *,day::text as date from shifts" + where),
     attendance: await q(
-      "select * from attendance" + where + " order by id desc",
+      "select id,uid,beg,fin,(iiko_id is not null) as from_iiko from attendance" +
+        where +
+        " order by beg desc,id desc",
     ),
     invoices: await q(
-      `select i.*,t.oid as order_id,coalesce(o.archived,true) as order_archived
-       from invoices i join tasks t on t.id=i.task left join orders o on o.id=t.oid
-       ${admin ? "" : "where i.uid=$1 and not o.archived"} order by i.id desc`,
+      `select i.*,t.oid as order_id,coalesce(o.archived,false) as order_archived, u.name as author, reviewer.name as reviewer, array(select task from invoice_tasks where invoice=i.id union select i.task where i.task is not null) as task_ids
+       ${admin ? ",o.info->>'paymentMode' as payment_mode,(select amount from expenses where barter_invoice=i.id and not void) as barter_cost" : ""}
+       from invoices i left join tasks t on t.id=i.task left join orders o on o.id=t.oid left join users u on u.id=i.uid left join users reviewer on reviewer.id=i.manager
+       ${admin ? "" : "where i.uid=$1 and not coalesce(o.archived,false)"} order by i.id desc`,
       ...(admin ? [] : [id]),
     ),
     catalog: await q(
-      "select c.*,p.rev as photo,coalesce((select sum(delta) from movements where item=c.id),0) stock from catalog c left join catalog_photos p on p.item=c.id " +
+      "select " +
+        (admin
+          ? "c.*"
+          : "c.id,c.name,c.kind,c.active,c.amount,c.unit,c.shelf_days") +
+        ",p.rev as photo,coalesce((select sum(delta) from movements where item=c.id),0) stock from catalog c left join catalog_photos p on p.item=c.id " +
         (admin
           ? ""
           : "where active and kind in ('Сырьё','Полуфабрикат','Компонент','Начинка','Продукт')") +
@@ -61,23 +73,23 @@ export async function state(q, user) {
       id,
     );
   if (!admin)
+    // Older open clients read payments.length. Never include receipts or customer contacts here.
     result.calendar = await q(
       `select o.id,o.revision,confirmation.at as acknowledged_at,
-       o.due::text as date,o.product,o.kg,o.qty,o.price,o.price-payment.paid as rest,
-       payment.entries as payments,o.info->>'note' as note,o.info->>'kind' as kind,
-       o.info->>'place' as place,o.info->>'time' as time,o.info->>'customer' as customer,
-       o.info->>'contact' as contact,o.info->>'origin' as origin,
-       o.info->>'socialNetwork' as "socialNetwork",o.info->>'socialHandle' as "socialHandle",
-       coalesce(o.info->>'delivery'='true',false) delivery,
-       case when o.info->>'delivery'='true' then o.info->>'address' end as address,
-       case when o.info->>'delivery'='true' then o.info->>'recipient' end as recipient
+       o.due::text as date,o.product,o.kg,o.qty,o.price,
+       case when o.info->>'paymentMode'='barter' then 'barter' end as "paymentMode",
+       case when o.info->>'paymentMode'='barter' then 'Бартер'
+            when payment.paid>=o.price then 'Оплачено'
+            when payment.paid>0 then 'Частично' else 'Не оплачено' end as "paymentStatus",
+       '[]'::jsonb as payments,
+       o.info->>'note' as note,o.info->>'kind' as kind,
+       o.info->>'place' as place,o.info->>'time' as time,
+       coalesce(o.info->>'delivery'='true',false) delivery
        from production_orders o
        left join order_acknowledgements confirmation
          on confirmation.oid=o.id and confirmation.revision=o.revision and confirmation.uid=$1
        cross join lateral (
-         select coalesce(sum(p.amount),0) as paid,
-         coalesce(jsonb_agg(jsonb_build_object('id',p.id,'method',p.method,'date',p.paid::text,'amount',p.amount)
-           order by p.paid,p.id),'[]'::jsonb) as entries
+         select coalesce(sum(p.amount),0) as paid
          from payments p where p.oid=o.id
        ) payment order by o.due,o.id`,
       id,
@@ -88,12 +100,26 @@ export async function state(q, user) {
         await q("select chat,tasks,plans,orders from telegram_delivery")
       )[0],
       telegramRunning: validTelegramToken(process.env.TELEGRAM_BOT_TOKEN),
+      cafeBroadcastRoutes: await q(
+        "select b.location,c.name from cafe_broadcast_chats b join catalog c on c.id=b.location where b.active and c.active and c.kind='Точка'",
+      ),
+      cafeBroadcastSelections: await q(
+        `select i.id as line, case
+          when b.oid is not null then 'broadcast'
+          when exists (select 1 from cafe_broadcast_jobs j where starts_with(j.event,s.event || ':') and j.status in ('queued','sending')) then 'queued'
+          when exists (select 1 from cafe_broadcast_jobs j where starts_with(j.event,s.event || ':') and j.status in ('failed','unknown','skipped')) then 'review'
+          else 'sent' end as status
+         from order_items i join orders o on o.id=i.oid
+         left join cafe_broadcast_orders b on b.oid=o.id and b.due=o.due and not b.canceled
+         left join cafe_broadcast_selection s on s.line=i.id and s.due=o.due
+         where i.active and not o.archived and (s.line is not null or b.oid is not null)`,
+      ),
       telegramQueue: await q(
         "select event,status,last_error from telegram_outbox order by next_at desc limit 12",
       ),
       team: (await q("select login from team_login"))[0]?.login,
       orderDrafts: await q(
-        "select id,updated_at,data->'fields'->>'customer' as customer,data->'fields'->>'due' as due,data->>'source' as source from order_drafts where owner=$1 order by updated_at desc",
+        "select id,revision,updated_at,data->'fields'->>'customer' as customer,data->'fields'->>'due' as due,data->>'source' as source from order_drafts where owner=$1 order by updated_at desc",
         id,
       ),
       users: await q(
@@ -114,7 +140,7 @@ export async function state(q, user) {
       ),
       released: await q("select id from production_orders"),
       invoiceHistory: await q(
-        "select invoice,revision,at,actor,snapshot->>'status' status,snapshot->>'kg' kg,snapshot->'lines' lines,snapshot->>'note' note from invoice_history order by revision desc",
+        "select invoice,revision,at,actor,snapshot->>'review_note' review_note,snapshot->'doc' doc,snapshot->>'status' status,snapshot->>'kg' kg,snapshot->'lines' lines,snapshot->>'note' note from invoice_history order by revision desc",
       ),
       payments: await q("select *,paid::text as date from payments"),
       plans: await q("select *,day::text as date from plans"),

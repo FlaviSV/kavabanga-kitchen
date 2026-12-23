@@ -1,6 +1,7 @@
 import Excel from "exceljs";
 import { z } from "zod";
 import { valid, sha, guest, phone, register, credit } from "./common.js";
+import { similarGuests, socialKey } from "./guest-identity.js";
 
 function cellValue(value) {
   if (value instanceof Date) return value.toISOString().slice(0, 10);
@@ -34,7 +35,7 @@ const aliases = [
   /^(сумма|баланс|бонусы|баланс бонусов|число бонусов)$/,
   /^(соц сеть|соцсеть|соцсети|социальная сеть|социальные сети|соц сети|ник|ссылка)$/,
 ];
-const optional = new Set([2, 4]);
+const optional = new Set([1, 2, 4]);
 const normalizedHeader = (text) =>
   text
     .toLowerCase()
@@ -158,7 +159,7 @@ export async function sheet(a, b, q, u) {
   const selected = map.filter(Boolean);
   valid(
     map.every((index, i) => optional.has(i) || index !== 0),
-    "Выберите ФИО, телефон и баланс",
+    "Выберите ФИО и баланс",
   );
   valid(
     new Set(selected).size === selected.length &&
@@ -197,14 +198,20 @@ export async function sheet(a, b, q, u) {
       });
       continue;
     }
-    const key = phone(raw),
-      matches = await q(
-        "select id,name,raw,balance from guests where phone=$1 or lower(name)=lower($2)",
-        key,
-        name,
-      );
-    rows.push({ row: i, ...g.data, amount, matches, duplicate: seen.has(key) });
-    seen.add(key);
+    const keys = [
+      phone(raw) && "phone:" + phone(raw),
+      socialKey(social) && "social:" + socialKey(social),
+    ].filter(Boolean);
+    if (!keys.length) keys.push("name:" + name.toLowerCase());
+    const matches = await similarGuests(q, g.data);
+    rows.push({
+      row: i,
+      ...g.data,
+      amount,
+      matches,
+      duplicate: keys.some((key) => seen.has(key)),
+    });
+    keys.forEach((key) => seen.add(key));
   }
   const preview = sha(JSON.stringify({ hash, rows }));
   if (a === "preview")
@@ -226,7 +233,7 @@ export async function sheet(a, b, q, u) {
   for (const [i, r] of rows.entries()) {
     const choice = b.choices?.[i];
     if (!choice || choice === "skip" || r.error) continue;
-    valid(!r.duplicate, "Повтор телефона в файле");
+    valid(!r.duplicate, "Повтор данных гостя в файле");
     if (choice === "new") {
       valid(!r.matches.length, "Нельзя повторно импортировать баланс");
       const gid = await register(q, r);
@@ -236,11 +243,11 @@ export async function sheet(a, b, q, u) {
     } else {
       valid(r.matches.some((m) => String(m.id) === choice));
       await q(
-        "update guests set name=$2,raw=$3,phone=$4,birth=case when $7 then $5 else birth end,social=case when $8 then $6 else social end where id=$1",
+        "update guests set name=$2,raw=coalesce(nullif($3,''),raw),phone=coalesce($4,phone),birth=case when $7 then $5 else birth end,social=case when $8 then $6 else social end where id=$1",
         choice,
         r.name,
         r.raw,
-        phone(r.raw),
+        phone(r.raw) || null,
         r.birth,
         r.social,
         Boolean(map[2]),

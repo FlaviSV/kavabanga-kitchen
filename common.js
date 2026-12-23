@@ -39,7 +39,14 @@ export const phone = (x) =>
     .replace(/^(?=\d{10}$)/, "7");
 export const guest = z.object({
   name: str,
-  raw: str.regex(/^\+?[\d ()-]+$/).refine((x) => /^\d{11}$/.test(phone(x))),
+  raw: z
+    .string()
+    .trim()
+    .max(1500)
+    .refine(
+      (x) => !x || (/^\+?[\d ()-]+$/.test(x) && /^\d{11}$/.test(phone(x))),
+    )
+    .default(""),
   birth: day.nullish(),
   social: z.string().trim().max(250).nullish(),
 });
@@ -49,7 +56,7 @@ export async function register(q, g) {
       "insert into guests(name,raw,phone,birth,social) values($1,$2,$3,$4,$5) returning id",
       g.name,
       g.raw,
-      phone(g.raw),
+      phone(g.raw) || null,
       g.birth ?? null,
       g.social || null,
     )

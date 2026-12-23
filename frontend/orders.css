@@ -1,0 +1,157 @@
+.ticket:has(.photoStack) {
+  grid-template-columns: 84px minmax(0, 1fr);
+}
+.canvas .ticket .photoStack {
+  display: block;
+  position: relative;
+  width: 84px;
+  height: 80px;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+  border: none;
+  box-shadow: none;
+}
+.photoStack .food {
+  position: absolute;
+  width: 55px;
+  height: 62px;
+  border: 2px solid white;
+  box-shadow: 0 2px 6px #48251333;
+  border-radius: 12px;
+}
+.photoStack .food:first-child {
+  left: 0;
+  top: 14px;
+  transform: rotate(-8deg);
+  z-index: 1;
+}
+.photoStack .food:nth-child(2) {
+  right: 0;
+  top: 3px;
+  transform: rotate(8deg);
+}
+.unitsBadge {
+  font-weight: 700;
+  white-space: nowrap;
+  display: inline-block;
+}
+.unitsBadge.multiple {
+  padding: 3px 8px;
+  line-height: 1.2;
+  border-radius: 7px;
+  color: #733319;
+  background: #ffe1bb;
+  font-size: 15px;
+  font-weight: 800;
+}
+.moreUnits {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.canvas .quantityControl {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #fbf1e4;
+}
+.canvas .quantityControl label {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.canvas .stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.canvas .stepper button {
+  padding: 0;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+.canvas .stepper input {
+  text-align: center;
+  font-size: 19px;
+  font-weight: 800;
+  width: 64px;
+  padding: 4px;
+  appearance: textfield;
+  color: #39271e;
+  background: white;
+}
+.stepper input::-webkit-outer-spin-button,
+.stepper input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.unitSubtotal,
+.quoteNote,
+.cardEnrollment {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  align-content: center;
+}
+.unitSubtotal strong {
+  font-size: 18px;
+  color: #7a3826;
+}
+.quoteNote {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fcf4e9;
+}
+.cardEnrollment {
+  margin-top: 14px;
+  gap: 8px;
+}
+.canvas .cardEnrollment .productionCheck {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  margin: 0;
+}
+.cardEnrollment small {
+  font-size: 13px;
+  color: #74594b;
+}
+.guestMatch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid #eadfd1;
+}
+.guestMatch span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 360px) {
+  .ticket:has(.photoStack) {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .canvas .ticket .photoStack {
+    width: 72px;
+  }
+  .photoStack .food {
+    width: 46px;
+    height: 55px;
+  }
+  .ticket .unitsBadge.multiple {
+    font-size: 13px;
+  }
+}

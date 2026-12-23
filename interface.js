@@ -7,7 +7,7 @@ const period = choice("Период при открытии", [
 ]);
 
 export const menuPages = (admin) =>
-  admin ? [0, 2, 3, 11, 8, 4, 10, 5, 6, 7] : [0, 1, 3, 5, 6, 9];
+  admin ? [0, 12, 2, 3, 11, 8, 4, 10, 5, 6, 7] : [0, 12, 1, 3, 5, 6, 9];
 
 export function viewFields(page, admin) {
   const fields = {
@@ -18,11 +18,13 @@ export function viewFields(page, admin) {
   };
   switch (page) {
     case 0:
+    case 12:
       fields.range = choice("Заказы при открытии", [
-        ["soon", admin ? "Сегодня и завтра" : "Завтра и послезавтра"],
+        ["soon", "Сегодня и завтра"],
         ["today", "Сегодня"],
         ["all", "Все даты"],
       ]);
+      if (page === 12) fields.range.initial = "all";
       fields.order = choice("Порядок выдачи", [
         ["first", "Ближайшие сначала"],
         ["last", "Поздние сначала"],

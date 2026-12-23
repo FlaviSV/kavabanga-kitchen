@@ -6,7 +6,7 @@ export async function finance(action, b, q, user) {
     valid(
       (
         await q(
-          "update expenses set void=true where id=$1 and not void returning id",
+          "update expenses set void=true where id=$1 and not void and barter_invoice is null returning id",
           id.parse(b.id),
         )
       ).length,
@@ -33,7 +33,7 @@ export async function finance(action, b, q, user) {
     to,
   );
   const expenses = await q(
-    "select id,day::text,category,note,amount from expenses where not void and day between $1 and $2 order by day desc,id desc",
+    "select id,day::text,category,note,amount,barter_invoice from expenses where not void and day between $1 and $2 order by day desc,id desc",
     from,
     to,
   );

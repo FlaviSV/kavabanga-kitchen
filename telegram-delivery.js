@@ -54,7 +54,7 @@ export async function notifyOrder(q, oid) {
 
 export async function planReport(q, day) {
   const rows = await q(
-    `select t.oid,t.category,t.stock_item,t.description,t.unit,t.qty,t.result,t.fin,i.title,u.name
+    `select t.oid,t.category,t.stock_item,t.description,t.unit,t.qty,t.result,t.fin,t.missed_at,t.miss_reason,i.title,u.name
     from tasks t left join order_items i on i.id=t.line left join users u on u.id=t.uid
     where t.day=$1 and not t.canceled order by t.category,t.priority,t.id`,
     day,
@@ -69,13 +69,17 @@ export async function planReport(q, day) {
           ? t.description
           : "Задача категории " + t.category);
     return (
-      (t.fin ? "✓ " : "• ") +
+      (t.fin ? "✓ " : t.missed_at ? "× " : "• ") +
       title +
       " · " +
       (t.result ?? t.qty) +
       " " +
       t.unit +
-      (t.fin ? " · " + t.name : "")
+      (t.fin
+        ? " · " + t.name
+        : t.missed_at
+          ? " · " + t.name + " · " + t.miss_reason
+          : "")
     );
   });
   return {

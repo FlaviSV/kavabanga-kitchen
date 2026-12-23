@@ -1,7 +1,15 @@
+import {
+  savePreparation,
+  stockLot,
+  dateLot,
+  buildPlan,
+  missed,
+} from "./preparation.js";
+import { saveDocument, saveDefaults } from "./documents.js";
 import { notifyCompletion } from "./telegram-delivery.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { check, valid, str, id, qty, day } from "./common.js";
+import { check, valid, str, id, qty, day, money } from "./common.js";
 const itemDescription =
   "left(concat_ws(' · ',i.title,case when i.product<>i.title then i.product end,i.design,nullif(o.info->>'note','')),1500)";
 const itemUnit = "case when i.kind='Продукт' then 'шт' else 'кг' end";
@@ -115,6 +123,13 @@ export async function production(a, b, q, user) {
             amount,
           );
       valid(item, "Позиция не найдена");
+      if (b.sale_price !== undefined && kind === "Продукт") {
+        const price =
+          b.sale_price === "" || b.sale_price === null
+            ? null
+            : money.parse(b.sale_price);
+        await q("update catalog set sale_price=$2 where id=$1", item.id, price);
+      }
       if (b.data !== undefined) {
         valid(kind === "Продукт", "Фото доступно для изделий на продажу");
         if (b.data === null) {
@@ -150,7 +165,7 @@ export async function production(a, b, q, user) {
     case "correct":
       str.parse(b.reason);
       await q(
-        "update attendance set beg=$2,fin=$3 where id=$1",
+        "update attendance set beg=$2,fin=$3,iiko_manual=(iiko_id is not null) where id=$1",
         id.parse(b.id),
         z.iso.datetime().parse(b.beg),
         z.iso.datetime().parse(b.fin),
@@ -158,21 +173,18 @@ export async function production(a, b, q, user) {
       break;
     case "generate":
       await ensurePlan(b.day);
-      await q(
-        `insert into tasks(day,category,source,oid,line,description,unit,qty,priority)
-select $1,1,'cake-'||i.id,o.id,i.id,${itemDescription},'кг',i.kg,1
-from production_orders o join order_items i on i.oid=o.id
-where o.due=$1::date+1 and i.active and i.kind='Торт'
-and not exists(select 1 from tasks t where t.line=i.id and t.category=1 and not t.canceled)
-order by o.id,i.position on conflict(source) do nothing`,
-        b.day,
-      );
-      await q(
-        `insert into tasks(day,category,source,description,unit,qty,priority,stock_item)
-select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2,id from (select *,coalesce((select sum(delta) from movements where item=c.id),0) stock from catalog c where active and kind='Полуфабрикат') s cross join lateral (select coalesce(sum(t.qty),0) pending from tasks t join plans p on p.day=t.day where t.stock_item=s.id and t.unit=s.unit and t.day <= $1::date and p.approved and not t.canceled and t.fin is null) inflight where amount>stock+pending on conflict(source) do nothing`,
-        b.day,
-      );
-      break;
+      return buildPlan(q, b.day);
+    case "missTask":
+    case "restoreTask":
+      return missed(q, b, user, a === "restoreTask");
+    case "prepSettings":
+      return savePreparation(q, b);
+    case "dateLot":
+      return dateLot(q, b);
+    case "saveDocument":
+      return saveDocument(q, b, user, invoiceSnapshot);
+    case "documentDefaults":
+      return saveDefaults(q, b);
     case "task": {
       await ensurePlan(b.day, { allowApproved: true });
       const category = id.max(3).parse(b.category);
@@ -244,7 +256,7 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
         valid(
           (
             await q(
-              "update tasks set category=$2,description=$3,unit=$4,qty=$5,priority=$6,stock_item=$7,uid=null where day=$1 and id=$8 and beg is null and not canceled returning id",
+              "update tasks set category=$2,description=$3,unit=$4,qty=$5,priority=$6,stock_item=$7,uid=null,source=case when calculation is not null then null else source end,calculation=null where day=$1 and id=$8 and beg is null and not canceled returning id",
               ...args,
               taskId,
             )
@@ -305,6 +317,7 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
         "Утверждённый план не снимается. Редактируйте задачи, которые ещё не начались",
       );
       break;
+    case "startOrderItem":
     case "cakeDone": {
       const [today] = await q(
         "select ((now() at time zone 'Europe/Moscow')::date)::text as date",
@@ -319,6 +332,53 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
         "select * from tasks where line=$1 and category=1 and not canceled order by (fin is not null) desc,(beg is not null) desc,id limit 1",
         item.id,
       );
+      valid(!existing?.missed_at, "Сначала верните задачу в работу в плане");
+      if (a === "startOrderItem") {
+        valid(
+          item.kind === "Торт",
+          "Фото перед готовностью требуется для торта",
+        );
+        if (existing) {
+          valid(!existing.fin, "Позиция уже готова");
+          check(
+            !existing.beg || existing.uid === u,
+            "Позиция уже в работе у коллеги",
+          );
+          await q(
+            "update tasks set uid=$2,beg=coalesce(beg,now()) where id=$1",
+            existing.id,
+            u,
+          );
+          return { task: existing.id };
+        }
+        await q(
+          "insert into plans(day) values($1) on conflict(day) do nothing",
+          today.date,
+        );
+        const [started] = await q(
+          "insert into tasks(day,category,source,oid,line,description,unit,qty,priority,uid,beg) values($1,1,'cake-'||$2::int,$3,$2,$4,$5,$6,1,$7,now()) returning id",
+          today.date,
+          item.id,
+          item.oid,
+          item.title,
+          item.unit,
+          item.planned_qty,
+          u,
+        );
+        return { task: started.id };
+      }
+      if (item.kind === "Торт") {
+        valid(
+          existing &&
+            (
+              await q(
+                "select id from media where task=$1 and kind='Весы' limit 1",
+                existing.id,
+              )
+            ).length,
+          "Сначала отправьте фото торта на весах",
+        );
+      }
       const result = qty.parse(
         item.kind === "Торт"
           ? b.result
@@ -376,7 +436,7 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
         "Статус изменился. Обновите карточку заказа",
       );
       const [invoice] = await q(
-        "select * from invoices where task=$1",
+        "select * from invoices where task=$1 or id in (select invoice from invoice_tasks where task=$1)",
         task.id,
       );
       valid(
@@ -407,7 +467,7 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
         id.parse(b.id),
         a === "finish",
       );
-      check(t && !t.fin);
+      check(t && !t.fin && !t.missed_at);
       check(
         t.beg ? t.uid === u : (await shift(t.shift_day, u)).length,
         t.beg ? "Задачу уже взял коллега" : "Задача доступна сотрудникам смены",
@@ -417,6 +477,25 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
         await q("update tasks set uid=$2,beg=now() where id=$1", t.id, u);
       } else {
         const result = qty.parse(b.result);
+        if (t.unit === "шт")
+          valid(Number.isInteger(result), "Укажите целое количество штук");
+        if (t.category === 1 && t.line) {
+          const [line] = await q(
+            "select kind from order_items where id=$1",
+            t.line,
+          );
+          if (line?.kind === "Торт") {
+            valid(
+              (
+                await q(
+                  "select id from media where task=$1 and kind='Весы' limit 1",
+                  t.id,
+                )
+              ).length,
+              "Сначала отправьте фото торта на весах",
+            );
+          }
+        }
         if (t.category === 1 && t.line)
           valid(
             !(
@@ -437,14 +516,16 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
             .max(1500)
             .parse(b.note ?? ""),
         );
-        if (t.stock_item)
-          await q(
-            "insert into movements(item,actor,delta,kind,reason,production_task) values($1,$2,$3,'Приход','Выпуск по плану',$4)",
+        if (t.stock_item) {
+          const [move] = await q(
+            "insert into movements(item,actor,delta,kind,reason,production_task) values($1,$2,$3,'Приход','Выпуск по плану',$4) returning id",
             t.stock_item,
             u,
             result,
             t.id,
           );
+          await stockLot(q, move.id, t.stock_item, result);
+        }
         await notifyCompletion(q, t.id);
         return { task: t.id };
       }
@@ -468,14 +549,15 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
         ).length,
         "Недостаточно остатка",
       );
-      await q(
-        "insert into movements(item,actor,delta,kind,reason) values($1,$2,$3,$4,$5)",
+      const [move] = await q(
+        "insert into movements(item,actor,delta,kind,reason) values($1,$2,$3,$4,$5) returning id",
         item,
         u,
         delta,
         kind,
         str.parse(b.reason),
       );
+      await stockLot(q, move.id, item, delta, b);
       break;
     }
     case "invoice": {
@@ -518,7 +600,11 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
         valid(c);
         Object.assign(l, c);
       }
-      const [old] = await q("select * from invoices where task=$1", t.id);
+      const [old] = await q(
+        "select * from invoices where task=$1 or id in (select invoice from invoice_tasks where task=$1)",
+        t.id,
+      );
+      valid(!old?.doc, "Откройте актуальную форму накладной");
       if (old) {
         valid(
           admin || ["Черновик", "Возвращена"].includes(old.status),
@@ -556,34 +642,73 @@ select $1,3,'stock-'||id||'-'||($1::date)::text,name,unit,amount-stock-pending,2
       }
       break;
     }
+    case "withdrawInvoice": {
+      const [old] = await q(
+        "select * from invoices where id=$1 and uid=$2",
+        id.parse(b.id),
+        u,
+      );
+      check(old, "Накладная недоступна");
+      if (old.task) await checkInvoiceOrder(q, old.task);
+      valid(
+        old.status === "На проверке" && old.revision === id.parse(b.revision),
+        "Вернуть можно только актуальную накладную, которая ещё на проверке",
+      );
+      await invoiceSnapshot(q, old, u);
+      await q(
+        "update invoices set status='Черновик',revision=revision+1 where id=$1",
+        old.id,
+      );
+      return { message: "Накладная возвращена в черновик" };
+    }
     case "invoiceReview":
     case "iiko": {
       check(admin);
       const [old] = await q(
-        "select * from invoices where id=$1",
+        `select i.*, t.oid as order_id, o.info->>'paymentMode' as payment_mode
+         from invoices i left join tasks t on t.id=i.task left join orders o on o.id=t.oid
+         where i.id=$1 for update of i`,
         id.parse(b.id),
       );
       valid(
         old && id.parse(b.revision) === old.revision,
         "Откройте актуальную версию накладной",
       );
-      await checkInvoiceOrder(q, old.task);
-      const next =
-        a === "iiko"
-          ? "Выгружена"
-          : z.enum(["Возвращена", "Подтверждена"]).parse(b.status);
+      if (old.task) await checkInvoiceOrder(q, old.task);
+      valid(a !== "iiko", "Интеграция iiko отключена");
+      const next = z.enum(["Возвращена", "Подтверждена"]).parse(b.status);
       valid(
-        a === "iiko"
-          ? old.status === "Подтверждена"
-          : ["На проверке", "Подтверждена", "Выгружена"].includes(old.status) &&
-              next !== old.status &&
-              (next === "Возвращена" || old.status === "На проверке"),
+        old.status === "На проверке" ||
+          (next === "Возвращена" &&
+            ["Подтверждена", "Выгружена"].includes(old.status)),
         "Проверьте статус накладной",
       );
       const note = next === "Возвращена" ? str.parse(b.note) : null;
+      if (
+        !old.doc &&
+        next === "Подтверждена" &&
+        old.payment_mode === "barter"
+      ) {
+        await q(
+          `insert into expenses(day,category,note,amount,actor,barter_invoice)
+           values((now() at time zone 'Europe/Moscow')::date,'Реклама',$1,$2,$3,$4)
+           on conflict(barter_invoice) do update set
+             day=excluded.day, amount=excluded.amount, actor=excluded.actor, void=false`,
+          "Бартер · заказ №" + old.order_id + " · накладная №" + old.id,
+          money.parse(b.barterCost),
+          u,
+          old.id,
+        );
+      }
+      if (next === "Возвращена") {
+        await q(
+          "update expenses set void=true where barter_invoice=$1 and not void",
+          old.id,
+        );
+      }
       await invoiceSnapshot(q, old, u);
       await q(
-        "update invoices set status=$2,revision=revision+1,review_note=$3,manager=$4,entered=case when $2='Выгружена' then now() else null end where id=$1",
+        "update invoices set status=$2,revision=revision+1,review_note=$3,manager=$4,reviewed_at=now(),entered=case when $2='Выгружена' then now() else null end where id=$1",
         old.id,
         next,
         note,

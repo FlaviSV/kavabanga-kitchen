@@ -14,6 +14,7 @@ import {
   credit,
 } from "./common.js";
 import { collectItems, saveItems } from "./items.js";
+import { similarGuests, socialColumn, socialKey } from "./guest-identity.js";
 import { socialFromSource, socialNetworks } from "./order-contacts.js";
 import { readDraft, removeDraft } from "./drafts.js";
 import { notifyOrder } from "./telegram-delivery.js";
@@ -36,19 +37,24 @@ function contactInfo(fields, origin) {
 export async function commerce(a, b, q, u) {
   switch (a) {
     case "orderGuestMatches": {
-      const { name, raw } = z
+      const { name, raw, handle } = z
         .object({
           name: z.string().trim().max(1500),
           raw: z.string().trim().max(1500),
+          handle: z.string().trim().max(150).default(""),
         })
         .parse(b);
       return q(
         `select id,name,raw,birth::text,social,balance from guests where active
-        and ((length($1)>=2 and position($1 in lower(name))>0)
-          or (length($2)>=5 and position($2 in phone)>0))
-        order by (phone=$2) desc,(lower(name)=$1) desc,id limit 10`,
+        and ((length($1)>=2 and position($1 in lower(name))>0) or lower(name)=$1
+          or (length($2)>=5 and position($2 in phone)>0)
+          or ($3<>'' and position($3 in ${socialColumn})>0))
+        order by coalesce(phone=$2,false) desc,
+          ($3<>'' and (${socialColumn}=$3 or split_part(${socialColumn},'·',2)=$3)) desc,
+          (lower(name)=$1) desc,id limit 10`,
         name.toLowerCase(),
         phone(raw),
+        socialKey(handle),
       );
     }
     case "guestList": {
@@ -90,11 +96,7 @@ export async function commerce(a, b, q, u) {
     case "guest": {
       let g = guest.parse(b);
       valid(b.confirm === true, "Подтвердите регистрацию");
-      const matches = await q(
-        "select id from guests where phone=$1 or lower(name)=lower($2)",
-        phone(g.raw),
-        g.name,
-      );
+      const matches = await similarGuests(q, g);
       valid(
         !matches.length || b.separate === true,
         "Найден похожий гость. Проверьте совпадение.",
@@ -105,20 +107,16 @@ export async function commerce(a, b, q, u) {
       const gid = id.parse(b.id);
       const g = guest.parse(b);
       const [old] = await q(
-        "select phone,name from guests where id=$1 and active",
+        "select phone,name,social from guests where id=$1 and active",
         gid,
       );
       valid(old, "Гость не найден");
       if (
-        old.phone !== phone(g.raw) ||
+        old.phone !== (phone(g.raw) || null) ||
+        socialKey(old.social) !== socialKey(g.social) ||
         old.name.toLowerCase() !== g.name.toLowerCase()
       ) {
-        const matches = await q(
-          "select id from guests where id<>$3 and (phone=$1 or lower(name)=lower($2))",
-          phone(g.raw),
-          g.name,
-          gid,
-        );
+        const matches = await similarGuests(q, g, gid);
         valid(
           !matches.length || b.separate === true,
           "Найден похожий гость. Проверьте совпадение.",
@@ -129,7 +127,7 @@ export async function commerce(a, b, q, u) {
         gid,
         g.name,
         g.raw,
-        phone(g.raw),
+        phone(g.raw) || null,
         g.birth ?? null,
         g.social || null,
       );
@@ -249,6 +247,17 @@ export async function commerce(a, b, q, u) {
         message:
           "Заказ восстановлен. Отменённые задачи можно добавить в план заново.",
       };
+    case "orderPickupTime": {
+      const time = z.iso.time({ precision: -1 }).parse(b.time);
+      const [changed] = await q(
+        "update orders set info=jsonb_set(info,'{time}',to_jsonb($2::text)),revision=revision+1 where id=$1 and revision=$3 and not archived returning id",
+        id.parse(b.id),
+        time,
+        id.parse(b.revision),
+      );
+      valid(changed, "Заказ изменился или находится в архиве. Обновите карточку.");
+      return { message: "Время выдачи сохранено" };
+    }
     case "orderContact": {
       const oid = id.parse(b.id);
       const [old] = await q(
@@ -276,12 +285,15 @@ export async function commerce(a, b, q, u) {
           "Черновик изменился. Откройте свежую версию.",
         );
       let wasReleased = false;
+      let previousMode;
       if (b.id) {
         id.parse(b.id);
-        wasReleased = Boolean(
-          (await q("select id from production_orders where id=$1", b.id))
-            .length,
+        const [previous] = await q(
+          "select info->>'paymentMode' as mode, exists(select 1 from production_orders where id=$1) as released from orders where id=$1",
+          b.id,
         );
+        previousMode = previous?.mode;
+        wasReleased = previous?.released ?? false;
         valid(
           !(
             await q(
@@ -328,45 +340,64 @@ export async function commerce(a, b, q, u) {
       delete info.design;
       const kg = lines.reduce((n, l) => n + Math.round(l.kg * 1000), 0) / 1000;
       const count = lines.reduce((n, l) => n + l.qty, 0);
-      let price = money.parse(b.price),
+      const mode = z
+        .enum(["pending", "transfer", "cash", "cashPaid", "barter"])
+        .parse(b.payment?.mode ?? previousMode ?? "pending");
+      info.paymentMode = mode;
+      const catalogTotal =
+        !b.id && lines.every((l) => l.catalogPrice != null)
+          ? lines.reduce(
+              (sum, l) => sum + Math.round(l.catalogPrice * 100) * l.qty,
+              0,
+            ) / 100
+          : undefined;
+      let price = mode === "barter" ? 0 : money.parse(b.price ?? catalogTotal),
         gid = b.guest ? id.parse(b.guest) : null;
       const guestMode = z
-        .enum(["auto", "unlinked"])
+        .enum(["auto", "unlinked", "create"])
         .optional()
         .parse(b.guestMode);
       if (gid) {
+        valid(
+          guestMode !== "create",
+          "Выберите существующую карту или создайте новую",
+        );
         const [linked] = await q(
           "select id from guests where id=$1 and active",
           gid,
         );
         valid(linked, "Гость не найден");
-      } else if (guestMode === "auto" && info.customer && info.contact) {
+      } else if (
+        guestMode === "create" ||
+        (guestMode === "auto" && info.customer && info.contact)
+      ) {
+        valid(
+          info.customer || (info.socialHandle && socialKey(info.socialHandle)),
+          "Для бонусной карты укажите имя или ник в соцсети",
+        );
         const candidate = guest.safeParse({
-          name: info.customer,
+          name: info.customer || info.socialHandle,
           raw: info.contact,
+          birth: b.guestBirth || null,
           social: info.socialHandle
             ? info.socialNetwork + " · " + info.socialHandle
             : null,
         });
         valid(
           candidate.success,
-          "Введите телефон гостя или выберите «Без бонусной привязки»",
+          "Проверьте дату рождения и телефон. Телефон можно оставить пустым.",
         );
         const g = candidate.data;
-        const matches = await q(
-          "select id from guests where phone=$1 or lower(name)=lower($2)",
-          phone(g.raw),
-          g.name,
-        );
+        const matches = await similarGuests(q, g);
         valid(
           !matches.length,
-          "Найден совпадающий гость. Выберите его или сохраните заказ без бонусной привязки.",
+          "Похожая карта уже есть. На шаге «Клиент» выберите гостя или снимите галочку создания карты.",
         );
         gid = await register(q, g);
       }
       let auto = Math.round(Math.round(price * 100) / 1000),
         award =
-          gid && b.award != null
+          mode !== "barter" && gid && b.award != null
             ? z.coerce.number().int().nonnegative().max(1e7).parse(b.award)
             : auto;
       info.auto = auto;
@@ -378,7 +409,7 @@ export async function commerce(a, b, q, u) {
         JSON.stringify(info),
         gid,
         price,
-        gid ? award : null,
+        gid && mode !== "barter" ? award : null,
         award !== auto ? str.parse(b.reason) : null,
       ];
       const [r] = b.id
@@ -396,14 +427,10 @@ export async function commerce(a, b, q, u) {
       valid(r, "Обновите заказ");
       const ids = await saveItems(q, r.id, lines, u, draft?.id);
       if (b.payment || !b.id) {
-        const mode = z
-          .enum(["pending", "transfer", "cash", "cashPaid"])
-          .parse(b.payment?.mode ?? "pending");
         await q(
-          "update orders set production_release=$2,info=info||jsonb_build_object('paymentMode',$3::text) where id=$1",
+          "update orders set production_release=$2 where id=$1",
           r.id,
-          mode === "cash" ? "cash" : "payment",
-          mode,
+          ["cash", "barter"].includes(mode) ? "cash" : "payment",
         );
         if (mode === "transfer" || mode === "cashPaid") {
           await commerce(
@@ -440,6 +467,10 @@ export async function commerce(a, b, q, u) {
       const [o] = await q(
         "select *,price-coalesce((select sum(amount) from payments where oid=$1),0) as rest from orders where id=$1 and not archived for update",
         oid,
+      );
+      valid(
+        o?.info?.paymentMode !== "barter",
+        "Бартерный заказ не принимает денежную оплату",
       );
       if (b.rest != null)
         valid(+b.rest === +o?.rest, "Остаток изменился. Обновите заказ.");

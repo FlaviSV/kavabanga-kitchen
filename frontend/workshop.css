@@ -1,0 +1,379 @@
+.documents,
+.docPaper,
+.prepSettings form,
+.taskDecide form,
+.lotPanel {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.documents {
+  max-width: 900px;
+  margin: auto;
+  color: #35241e;
+  overflow-wrap: anywhere;
+}
+.documents *,
+.lotPanel *,
+.taskDecide * {
+  min-width: 0;
+}
+.documents .docPaper,
+.documents .docTicket,
+.lot,
+.forecast,
+.missed {
+  padding: 14px;
+  border: 1px solid #e8dbce;
+  background: white;
+  border-radius: 16px;
+}
+.canvas .docTicket,
+.docToolbar,
+.docButtons,
+.docPair,
+.docFields,
+.recipe,
+.reviewRow {
+  display: grid;
+  align-items: center;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.canvas .docTicket {
+  color: inherit;
+  background: white;
+  text-align: left;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  justify-content: stretch;
+  white-space: normal;
+  padding: 14px 12px;
+}
+.canvas .docTicket span {
+  display: grid;
+  gap: 4px;
+}
+.docTicket span:nth-child(2) {
+  justify-items: end;
+}
+.canvas .docTicket small,
+.docFields dt,
+.docHeading small,
+.lot small {
+  color: #7a6356;
+  font-weight: 400;
+  display: block;
+  font-size: 12px;
+}
+.canvas .docTabs,
+.docHeading,
+.lot,
+.docPhoto,
+.docName {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.docPhoto {
+  justify-content: flex-start;
+}
+.docPhoto img {
+  max-width: 54px;
+  max-height: 54px;
+  object-fit: cover;
+}
+.docPhoto span {
+  flex: 1;
+}
+.canvas .docTabs {
+  justify-content: start;
+  gap: 4px;
+}
+.canvas .docTabs button,
+.canvas button.docBack,
+.canvas .docName button {
+  background: transparent;
+  color: #7a4737;
+  padding: 8px;
+  min-height: 42px;
+}
+.canvas button.docBack {
+  justify-self: start;
+}
+.canvas .docTabs button[aria-pressed="true"] {
+  background: #f1dfca;
+  color: #64331e;
+}
+.docState {
+  background: #f5eadd;
+  color: #70412c;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.docState[data-state="Подтверждена"] {
+  background: #dff1e7;
+  color: #195339;
+}
+.docState[data-state="На проверке"] {
+  background: #fff1ce;
+  color: #85500f;
+}
+.docState[data-state="Возвращена"],
+.missed,
+.documents [role="alert"],
+.risk,
+.docDiff {
+  color: #932f22;
+  background: #fff0eb;
+  padding: 7px;
+  border-radius: 8px;
+}
+.docSource,
+.forecast {
+  display: grid;
+  gap: 6px;
+  background: #fcf5ee;
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.docHeading h2,
+.docHeading h3,
+.docFields,
+.docFields dd,
+.documents p {
+  margin: 0;
+}
+.docFields,
+.docPair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.docFields {
+  border-block: 1px solid #eee4da;
+  padding-block: 10px;
+  font-size: 14px;
+}
+.docFields dd {
+  font-weight: 600;
+}
+.documents .docPair input {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+}
+.docLine {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(48px, 1fr) 60px minmax(64px, 1.3fr) minmax(
+      58px,
+      auto
+    );
+  align-items: end;
+  border-top: 1px solid #ebdfd4;
+  padding-top: 6px;
+  font-size: 14px;
+}
+.docLine b {
+  text-align: right;
+  align-self: end;
+  padding-bottom: 10px;
+}
+.docLine .docName {
+  grid-column: 1/-1;
+  flex-wrap: nowrap;
+}
+.canvas .docName input {
+  border: 0;
+  font-weight: 700;
+  flex: 1;
+  background: #fbf8f4;
+}
+.canvas .docLine input,
+.canvas .docLine select,
+.canvas .recipe select {
+  padding-inline: 6px;
+  width: 100%;
+}
+.canvas .docName button {
+  width: 40px;
+}
+.docSearch label {
+  position: relative;
+}
+.docSearch svg {
+  position: absolute;
+  left: 10px;
+  top: 14px;
+}
+.canvas .docSearch input {
+  padding-left: 34px;
+}
+.docSearch div {
+  display: grid;
+  gap: 4px;
+  max-height: 235px;
+  overflow: auto;
+}
+.docBottom {
+  position: sticky;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  display: grid;
+  gap: 8px;
+  background: #fff;
+  border-top: 1px solid #e4d6c9;
+  padding-block: 10px;
+  z-index: 2;
+}
+.docButtons {
+  grid-template-columns: 1fr 1.4fr;
+}
+.canvas .docButtons button,
+.canvas .taskDecide button,
+.canvas .docToolbar button {
+  padding-inline: 9px;
+  font-size: 14px;
+  white-space: normal;
+  line-height: 1.2;
+}
+.canvas .taskDecide button[aria-pressed="true"] {
+  outline: 2px solid #bf8568;
+  outline-offset: 2px;
+}
+.taskDecide,
+.taskDecide form,
+.lotPanel,
+.prepSettings form {
+  margin-block: 10px;
+}
+.recipe {
+  grid-template-columns: 1.3fr 1fr auto;
+  align-items: end;
+}
+.lot {
+  padding: 10px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+.lot details {
+  width: 100%;
+}
+.documents summary,
+.lotPanel summary {
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (min-width: 850px) {
+  .docLine {
+    grid-template-columns: 2.4fr 1fr 0.7fr 1fr 1fr;
+  }
+  .docLine .docName {
+    grid-column: auto;
+  }
+  .docFields {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .docBottom {
+    bottom: 0;
+  }
+  .documents .docPaper {
+    padding: 22px;
+  }
+}
+@media (max-width: 480px) {
+  .canvas .documents input,
+  .canvas .documents select {
+    font-size: 16px;
+  }
+  .documents .docPaper {
+    padding: 11px;
+  }
+  .docHeading h2 {
+    font-size: 19px;
+  }
+  .documents .docFields {
+    font-size: 13px;
+  }
+  .docLine label {
+    font-size: 12px;
+  }
+  .docLine b {
+    font-size: 13px;
+  }
+  .docBottom {
+    position: static;
+  }
+  .canvas .documents .docTicket {
+    font-size: 14px;
+  }
+}
+
+.canvas .docTicket:has(> svg:first-child) {
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+}
+.canvas .docTicket:has(> svg:first-child) span {
+  justify-items: start;
+}
+.reviewRow {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  overflow-wrap: anywhere;
+}
+.docPaper details {
+  margin: 0;
+  padding: 8px 0;
+  border: none;
+}
+
+.canvas .documents .docName textarea {
+  flex: 1;
+  min-height: 44px;
+  font: inherit;
+  font-weight: 650;
+  font-size: 16px;
+  line-height: 1.35;
+  resize: vertical;
+  background: #fbf8f4;
+  border: none;
+  border-radius: 10px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.canvas .docPaper .docSource details {
+  padding: 0;
+  margin: 0;
+}
+.canvas .docPaper input,
+.canvas .docPaper textarea {
+  scroll-margin-block: 80px 152px;
+}
+@media (max-width: 850px) {
+  .canvas:has(.docPaper) ~ .dock {
+    display: none;
+  }
+  .canvas .documents .docBottom {
+    position: sticky;
+    bottom: 0;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 550px) {
+  .canvas .documents .docBottom {
+    position: static;
+  }
+}
+
+@media (max-width: 480px) {
+  .recipe {
+    grid-template-columns: 1fr 44px;
+  }
+  .recipe label:first-child {
+    grid-column: 1/-1;
+  }
+  .canvas .recipe select {
+    max-width: 100%;
+  }
+}

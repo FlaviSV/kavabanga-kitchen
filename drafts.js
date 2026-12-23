@@ -47,9 +47,12 @@ const body = z.object({
   source: id.optional(),
   sourceRevision: id.optional(),
   guest: id.optional(),
-  mode: z.enum(["legacy", "pending", "transfer", "cash", "cashPaid"]),
+  mode: z.enum(["legacy", "pending", "transfer", "cash", "cashPaid", "barter"]),
   delivery: z.boolean(),
   skipGuest: z.boolean(),
+  createGuest: z.boolean().optional(),
+  guestBirth: z.union([z.literal(""), z.iso.date()]).optional(),
+  manualPrice: z.boolean().optional(),
   price: entry,
   manual: entry.nullable(),
 });
@@ -76,6 +79,16 @@ export async function removeDraft(q, owner, draft) {
 export async function draftCommand(q, owner, action, input) {
   if (action === "orderDraft") return readDraft(q, owner, input.id);
   const draft = z.uuid().parse(input.id);
+  if (action === "deleteOrderDraft") {
+    const revision = id.parse(input.revision);
+    const record = await readDraft(q, owner, draft);
+    valid(
+      record.revision === revision,
+      "Черновик изменён в другом окне. Обновите список.",
+    );
+    await removeDraft(q, owner, draft);
+    return { ok: true };
+  }
   if (action === "orderDraftPhoto") {
     const token = z.uuid().parse(input.token);
     const photo = attachment(input.data);

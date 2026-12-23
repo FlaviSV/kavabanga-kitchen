@@ -1,0 +1,77 @@
+.broadcastPanel,
+.broadcastRow,
+.broadcastFields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.broadcastPanel {
+  margin-top: 16px;
+}
+.broadcastPanel h3,
+.broadcastPanel h4,
+.broadcastPanel p {
+  margin: 0;
+}
+.broadcastRow,
+.broadcastNotice,
+.broadcastPreview {
+  border: 1px solid #e8dbce;
+  border-radius: 12px;
+  padding: 12px;
+  background: #fff;
+}
+.broadcastNotice,
+.broadcastPreview {
+  background: #fcf5ee;
+}
+.broadcastPreview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: inherit;
+  margin: 0;
+}
+.broadcastGrid {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+}
+.broadcastPanel .broadcastToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.broadcastToggle input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+}
+.broadcastField {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 40px 40px;
+  align-items: center;
+}
+.broadcastField button {
+  padding-inline: 6px;
+  min-height: 40px;
+}
+.broadcastPanel textarea {
+  width: 100%;
+  min-height: 68px;
+  font: inherit;
+}
+@media (max-width: 480px) {
+  .broadcastField {
+    grid-template-columns: minmax(0, 1fr) 42px 42px;
+  }
+  .broadcastField label {
+    grid-column: 1/-1;
+  }
+  .broadcastField input {
+    min-width: 0;
+  }
+}

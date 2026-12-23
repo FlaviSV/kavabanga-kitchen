@@ -55,6 +55,7 @@ export async function collectItems(q, b, lookup) {
       kg,
       qty: count,
       product: c.name,
+      catalogPrice: cake ? null : c.sale_price,
       unit_weight: c.amount,
       design: cake ? v.design?.trim() || null : null,
     });
